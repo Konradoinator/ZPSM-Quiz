@@ -1,33 +1,45 @@
 // screens/QuizScreen.tsx
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { getTasksForTest } from '../data/tasks.ts';
-import { findTest } from '../data/tests.ts';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { fetchTestTasks } from '../api/client.ts';
+import { useRemote } from '../api/useRemote.ts';
 import type { HomeStackParamList } from '../navigation/types.ts';
+import { FONTS } from '../styles/fonts.ts';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'Quiz'>;
 
 export default function QuizScreen({ route, navigation }: Props) {
   const { testId } = route.params;
-  const test = findTest(testId);
-  const tasks = getTasksForTest(testId);
+  const {
+    data: tasks,
+    loading,
+    error,
+    reload,
+  } = useRemote(() => fetchTestTasks(testId), [testId]);
 
   const [index, setIndex] = useState(0);
   const [score, setScore] = useState(0);
-  const [remaining, setRemaining] = useState(() => tasks[0]?.duration ?? 0);
+  const [remaining, setRemaining] = useState(0);
 
-  // Reset stanu, jeśli użytkownik otworzy inny test z szuflady na istniejącym ekranie
+  // Reset stanu rozgrywki po załadowaniu pytań dla nowego testId.
   useEffect(() => {
     setIndex(0);
     setScore(0);
-    setRemaining(tasks[0]?.duration ?? 0);
+    setRemaining(tasks && tasks.length > 0 ? tasks[0].duration : 0);
   }, [testId, tasks]);
 
-  const task = tasks[index];
+  const task = tasks && tasks.length > 0 ? tasks[index] : undefined;
 
   const advance = useCallback(
     (gained: number) => {
+      if (!tasks) return;
       const nextScore = score + gained;
       const nextIndex = index + 1;
 
@@ -36,7 +48,6 @@ export default function QuizScreen({ route, navigation }: Props) {
         setIndex(nextIndex);
         setRemaining(tasks[nextIndex].duration);
       } else {
-        // replace usuwa ekran testu ze stosu, więc Wstecz nie wraca do rozwiązanego testu
         navigation.replace('Score', {
           testId,
           score: nextScore,
@@ -47,29 +58,52 @@ export default function QuizScreen({ route, navigation }: Props) {
     [index, navigation, score, tasks, testId]
   );
 
-  // Licznik czasu dla bieżącego pytania z obowiązkowym clearInterval przy sprzątaniu
   useEffect(() => {
-    if (!task) return;
+    if (loading || error !== null || !task) return;
 
     const timer = setInterval(() => {
       setRemaining((left) => (left <= 0 ? 0 : left - 1));
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [index, task]);
+  }, [error, index, loading, task]);
 
-  // Wyczerpany czas liczy się jako odpowiedź błędna (0 pkt) i przechodzi dalej
   useEffect(() => {
-    if (task && remaining === 0) {
+    if (!loading && error === null && task && remaining === 0) {
       advance(0);
     }
-  }, [advance, remaining, task]);
+  }, [advance, error, loading, remaining, task]);
 
-  if (!task) {
+  if (loading) {
     return (
-      <View style={styles.emptyContainer}>
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#0f2a44" />
+      </View>
+    );
+  }
+
+  if (error !== null) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.message}>{error}</Text>
+        <Pressable
+          style={({ pressed }) => [
+            styles.retryButton,
+            pressed && styles.buttonPressed,
+          ]}
+          onPress={() => void reload()}
+        >
+          <Text style={styles.retryButtonText}>Spróbuj ponownie</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (!task || !tasks) {
+    return (
+      <View style={styles.center}>
         <Text style={styles.emptyTitle}>Brak pytań</Text>
-        <Text style={styles.emptySubtitle}>
+        <Text style={styles.message}>
           Ten test nie zawiera jeszcze żadnych pytań.
         </Text>
       </View>
@@ -80,7 +114,7 @@ export default function QuizScreen({ route, navigation }: Props) {
     <View style={styles.container}>
       <View style={styles.topRow}>
         <Text style={styles.progress}>
-          {test ? test.name : testId} · {index + 1} z {tasks.length}
+          Pytanie {index + 1} z {tasks.length}
         </Text>
         <Text style={[styles.timer, remaining <= 5 && styles.timerLow]}>
           {remaining} s
@@ -90,9 +124,9 @@ export default function QuizScreen({ route, navigation }: Props) {
       <Text style={styles.question}>{task.question}</Text>
 
       <View style={styles.answers}>
-        {task.answers.map((answer) => (
+        {task.answers.map((answer, answerIndex) => (
           <Pressable
-            key={answer.content}
+            key={`${index}-${answerIndex}-${answer.content}`}
             style={({ pressed }) => [
               styles.answerButton,
               pressed && styles.answerButtonPressed,
@@ -114,29 +148,57 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 20,
   },
+  center: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 14,
+  },
+  message: {
+    fontFamily: FONTS.body,
+    fontSize: 15,
+    color: '#475569',
+    textAlign: 'center',
+  },
+  retryButton: {
+    backgroundColor: '#0f2a44',
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 22,
+  },
+  buttonPressed: {
+    opacity: 0.85,
+  },
+  retryButtonText: {
+    fontFamily: FONTS.body,
+    color: '#ffffff',
+    fontSize: 15,
+  },
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   progress: {
+    fontFamily: FONTS.body,
     fontSize: 14,
     color: '#64748b',
-    fontWeight: '500',
   },
   timer: {
+    fontFamily: FONTS.heading,
     fontSize: 15,
-    fontWeight: '700',
     color: '#0f2a44',
   },
   timerLow: {
     color: '#dc2626',
   },
   question: {
-    fontSize: 22,
-    fontWeight: '600',
+    fontFamily: FONTS.heading,
+    fontSize: 20,
     color: '#0f172a',
-    lineHeight: 30,
+    lineHeight: 28,
   },
   answers: {
     gap: 12,
@@ -153,25 +215,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#f1f5f9',
   },
   answerText: {
+    fontFamily: FONTS.body,
     fontSize: 16,
     color: '#0f172a',
   },
-  emptyContainer: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    gap: 8,
-  },
   emptyTitle: {
-    fontSize: 22,
-    fontWeight: '700',
+    fontFamily: FONTS.heading,
+    fontSize: 20,
     color: '#0f2a44',
-  },
-  emptySubtitle: {
-    fontSize: 15,
-    color: '#64748b',
-    textAlign: 'center',
   },
 });

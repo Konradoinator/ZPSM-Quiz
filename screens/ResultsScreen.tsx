@@ -1,15 +1,19 @@
 // screens/ResultsScreen.tsx
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { fetchResults } from '../api/client.ts';
+import { useRemote } from '../api/useRemote.ts';
 import type { Result } from '../data/results.ts';
-import { getResults } from '../storage/storage.ts';
+import { FONTS } from '../styles/fonts.ts';
 
 function ResultRow({ result }: { result: Result }) {
   return (
@@ -28,44 +32,70 @@ function ResultRow({ result }: { result: Result }) {
 }
 
 export default function ResultsScreen() {
-  const [results, setResults] = useState<Result[]>([]);
+  const { data: results, loading, error, reload } = useRemote(fetchResults);
   const [refreshing, setRefreshing] = useState(false);
+  const firstFocus = useRef(true);
 
-  const load = useCallback(async () => {
-    const data = await getResults();
-    setResults(data);
-  }, []);
-
-  // Wczytanie wyników przy każdym wejściu na ekran
+  // Ponowne pobranie po powrocie na ekran (np. po wysłaniu własnego wyniku).
   useFocusEffect(
     useCallback(() => {
-      load();
-    }, [load])
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      void reload();
+    }, [reload])
   );
 
-  // RefreshControl sam niczego nie odświeża - finally gwarantuje schowanie kółka
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await load();
+      await reload();
     } finally {
       setRefreshing(false);
     }
-  }, [load]);
+  }, [reload]);
+
+  if (loading && !refreshing) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#0f2a44" />
+      </View>
+    );
+  }
+
+  if (error !== null) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.message}>{error}</Text>
+        <Pressable
+          style={({ pressed }) => [
+            styles.retryButton,
+            pressed && styles.buttonPressed,
+          ]}
+          onPress={() => void reload()}
+        >
+          <Text style={styles.retryButtonText}>Spróbuj ponownie</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const items = results ?? [];
 
   return (
     <FlatList
       style={styles.list}
       contentContainerStyle={
-        results.length === 0 ? styles.emptyContainer : styles.listContent
+        items.length === 0 ? styles.center : styles.listContent
       }
-      data={results}
+      data={items}
       keyExtractor={(item) => item.id}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} />
       }
       ListEmptyComponent={
-        <Text style={styles.emptyText}>Nie ma jeszcze żadnych wyników.</Text>
+        <Text style={styles.message}>Nie ma jeszcze żadnych wyników.</Text>
       }
       renderItem={({ item }) => <ResultRow result={item} />}
     />
@@ -81,15 +111,33 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 10,
   },
-  emptyContainer: {
+  center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
+    gap: 16,
+    backgroundColor: '#f8fafc',
   },
-  emptyText: {
+  message: {
+    fontFamily: FONTS.body,
     fontSize: 15,
-    color: '#64748b',
+    color: '#475569',
+    textAlign: 'center',
+  },
+  retryButton: {
+    backgroundColor: '#0f2a44',
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 22,
+  },
+  buttonPressed: {
+    opacity: 0.85,
+  },
+  retryButtonText: {
+    fontFamily: FONTS.body,
+    color: '#ffffff',
+    fontSize: 15,
   },
   row: {
     backgroundColor: '#ffffff',
@@ -104,17 +152,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   nick: {
+    fontFamily: FONTS.heading,
     fontSize: 16,
-    fontWeight: '700',
     color: '#0f2a44',
   },
   meta: {
+    fontFamily: FONTS.body,
     fontSize: 13,
     color: '#64748b',
   },
   score: {
+    fontFamily: FONTS.heading,
     fontSize: 18,
-    fontWeight: '700',
     color: '#0f2a44',
     marginLeft: 12,
   },

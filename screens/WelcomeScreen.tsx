@@ -1,6 +1,7 @@
 // screens/WelcomeScreen.tsx
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FONTS } from '../styles/fonts.ts';
 
 type WelcomeScreenProps = {
   onAccept: () => void;
@@ -43,16 +44,18 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   title: {
+    fontFamily: FONTS.heading,
     fontSize: 28,
-    fontWeight: '700',
     color: '#0f2a44',
   },
   body: {
+    fontFamily: FONTS.body,
     fontSize: 16,
     lineHeight: 24,
     color: '#334155',
   },
   note: {
+    fontFamily: FONTS.body,
     fontSize: 14,
     color: '#64748b',
   },
@@ -66,8 +69,8 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   buttonText: {
+    fontFamily: FONTS.body,
     color: '#ffffff',
     fontSize: 16,
-    fontWeight: '600',
   },
 });

@@ -1,8 +1,16 @@
 // api/useRemote.ts
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 export type Remote<T> = {
   data: T | null;
+  setData: Dispatch<SetStateAction<T | null>>;
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
@@ -12,7 +20,6 @@ export function useRemote<T>(
   load: () => Promise<T>,
   deps: readonly unknown[] = []
 ): Remote<T> {
-  // Referencja zapobiega pętli ponownych zapytań przy funkcji strzałkowej z ekranu.
   const loadRef = useRef(load);
   useEffect(() => {
     loadRef.current = load;
@@ -29,7 +36,6 @@ export function useRemote<T>(
       const result = await loadRef.current();
       setData(result);
     } catch (caught: unknown) {
-      // Szczegóły (np. HTTP 404 / AbortError) trafiają do konsoli, nie na ekran.
       console.warn(caught);
       setError('Nie udało się pobrać danych. Sprawdź połączenie.');
     } finally {
@@ -42,5 +48,5 @@ export function useRemote<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload, ...deps]);
 
-  return { data, loading, error, reload };
+  return { data, setData, loading, error, reload };
 }

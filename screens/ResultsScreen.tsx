@@ -10,9 +10,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { fetchResults } from '../api/client.ts';
+import { useIsOnline } from '../api/network.ts';
 import { useRemote } from '../api/useRemote.ts';
 import type { Result } from '../data/results.ts';
+import { getResultsResult } from '../db/repository.ts';
 import { FONTS } from '../styles/fonts.ts';
 
 function ResultRow({ result }: { result: Result }) {
@@ -32,11 +33,11 @@ function ResultRow({ result }: { result: Result }) {
 }
 
 export default function ResultsScreen() {
-  const { data: results, loading, error, reload } = useRemote(fetchResults);
+  const isOnline = useIsOnline();
+  const { data: result, loading, error, reload } = useRemote(getResultsResult);
   const [refreshing, setRefreshing] = useState(false);
   const firstFocus = useRef(true);
 
-  // Ponowne pobranie po powrocie na ekran (np. po wysłaniu własnego wyniku).
   useFocusEffect(
     useCallback(() => {
       if (firstFocus.current) {
@@ -81,31 +82,70 @@ export default function ResultsScreen() {
     );
   }
 
-  const items = results ?? [];
+  const items = result?.data ?? [];
+  const bannerText =
+    !isOnline || result?.source === 'cache'
+      ? 'Brak połączenia – wyniki zapisane na urządzeniu.'
+      : 'Świeże wyniki z serwera.';
 
   return (
-    <FlatList
-      style={styles.list}
-      contentContainerStyle={
-        items.length === 0 ? styles.center : styles.listContent
-      }
-      data={items}
-      keyExtractor={(item) => item.id}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} />
-      }
-      ListEmptyComponent={
-        <Text style={styles.message}>Nie ma jeszcze żadnych wyników.</Text>
-      }
-      renderItem={({ item }) => <ResultRow result={item} />}
-    />
+    <View style={styles.wrapper}>
+      <View
+        style={[
+          styles.banner,
+          !isOnline || result?.source === 'cache'
+            ? styles.bannerCache
+            : styles.bannerFresh,
+        ]}
+      >
+        <Text style={styles.bannerText}>{bannerText}</Text>
+      </View>
+
+      <FlatList
+        style={styles.list}
+        contentContainerStyle={
+          items.length === 0 ? styles.center : styles.listContent
+        }
+        data={items}
+        keyExtractor={(item) => item.id}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+        }
+        ListEmptyComponent={
+          <Text style={styles.message}>Nie ma jeszcze żadnych wyników.</Text>
+        }
+        renderItem={({ item }) => <ResultRow result={item} />}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  list: {
+  wrapper: {
     flex: 1,
     backgroundColor: '#f8fafc',
+  },
+  banner: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+  },
+  bannerCache: {
+    backgroundColor: '#fef3c7',
+    borderBottomColor: '#fde68a',
+  },
+  bannerFresh: {
+    backgroundColor: '#ecfdf5',
+    borderBottomColor: '#a7f3d0',
+  },
+  bannerText: {
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: '#334155',
+    textAlign: 'center',
+  },
+  list: {
+    flex: 1,
   },
   listContent: {
     padding: 16,

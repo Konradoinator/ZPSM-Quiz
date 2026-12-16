@@ -1,10 +1,11 @@
 // screens/ScoreScreen.tsx
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { postResult } from '../api/client.ts';
 import type { Result } from '../data/results.ts';
+import { getTestName } from '../db/repository.ts';
 import type {
   HomeStackParamList,
   ScoreNavigation,
@@ -22,10 +23,23 @@ export default function ScoreScreen({ route }: Props) {
   const navigation = useNavigation<ScoreNavigation>();
   const { testId, score, total } = route.params;
 
+  const [testName, setTestName] = useState(testId);
   const [nick, setNick] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getTestName(testId)
+      .then((name) => {
+        if (active) setTestName(name);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [testId]);
 
   async function handleSave(): Promise<void> {
     if (submitting || submitted) return;
@@ -38,29 +52,27 @@ export default function ScoreScreen({ route }: Props) {
       nick: playerNick,
       score,
       total,
-      type: testId,
+      type: testName,
       date: formatToday(),
     };
 
     try {
-      // 1. Zawsze najpierw zapis lokalny na urządzeniu (z Lab 8).
       await saveResult(localResult);
 
-      // 2. Próba wysłania wyniku na serwer metodą POST (4 pola, bez daty).
       try {
         await postResult({
           nick: playerNick,
           score,
           total,
-          type: testId,
+          type: testName,
         });
         setSubmitted(true);
-        setStatusMessage('Wynik zapisany i wysłany na serwer.');
+        setStatusMessage('Wynik zapisany na urządzeniu i wysłany na serwer.');
       } catch (caught: unknown) {
         console.warn(caught);
         setSubmitted(true);
         setStatusMessage(
-          'Zapisano na tym urządzeniu (nie udało się wysłać na serwer).'
+          'Zapisano na tym urządzeniu (brak sieci – nie wysłano na serwer).'
         );
       }
     } finally {
@@ -73,7 +85,7 @@ export default function ScoreScreen({ route }: Props) {
       <Text style={styles.score}>
         {score} / {total}
       </Text>
-      <Text style={styles.testName}>{testId}</Text>
+      <Text style={styles.testName}>{testName}</Text>
 
       <TextInput
         style={styles.input}
@@ -144,6 +156,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#64748b',
     marginBottom: 8,
+    textAlign: 'center',
   },
   input: {
     width: '100%',

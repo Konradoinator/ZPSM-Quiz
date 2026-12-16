@@ -1,6 +1,6 @@
 // screens/QuizScreen.tsx
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,8 +8,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { fetchTestTasks } from '../api/client.ts';
+import { useIsOnline } from '../api/network.ts';
 import { useRemote } from '../api/useRemote.ts';
+import { getTestTasksResult } from '../db/repository.ts';
+import { shuffleTasks } from '../logic/random.ts';
 import type { HomeStackParamList } from '../navigation/types.ts';
 import { FONTS } from '../styles/fonts.ts';
 
@@ -17,29 +19,36 @@ type Props = NativeStackScreenProps<HomeStackParamList, 'Quiz'>;
 
 export default function QuizScreen({ route, navigation }: Props) {
   const { testId } = route.params;
+  const isOnline = useIsOnline();
   const {
-    data: tasks,
+    data: result,
     loading,
     error,
     reload,
-  } = useRemote(() => fetchTestTasks(testId), [testId]);
+  } = useRemote(() => getTestTasksResult(testId, false), [testId]);
+
+  const rawTasks = result?.data;
+  // Tasowanie tylko przy zmianie pobranych danych - nie przy każdym renderze.
+  const tasks = useMemo(
+    () => (rawTasks ? shuffleTasks(rawTasks) : []),
+    [rawTasks]
+  );
 
   const [index, setIndex] = useState(0);
   const [score, setScore] = useState(0);
   const [remaining, setRemaining] = useState(0);
 
-  // Reset stanu rozgrywki po załadowaniu pytań dla nowego testId.
   useEffect(() => {
     setIndex(0);
     setScore(0);
-    setRemaining(tasks && tasks.length > 0 ? tasks[0].duration : 0);
+    setRemaining(tasks.length > 0 ? tasks[0].duration : 0);
   }, [testId, tasks]);
 
-  const task = tasks && tasks.length > 0 ? tasks[index] : undefined;
+  const task = tasks.length > 0 ? tasks[index] : undefined;
 
   const advance = useCallback(
     (gained: number) => {
-      if (!tasks) return;
+      if (tasks.length === 0) return;
       const nextScore = score + gained;
       const nextIndex = index + 1;
 
@@ -99,7 +108,7 @@ export default function QuizScreen({ route, navigation }: Props) {
     );
   }
 
-  if (!task || !tasks) {
+  if (!task) {
     return (
       <View style={styles.center}>
         <Text style={styles.emptyTitle}>Brak pytań</Text>
@@ -110,8 +119,27 @@ export default function QuizScreen({ route, navigation }: Props) {
     );
   }
 
+  const sourceLabel = !isOnline
+    ? 'Tryb offline – pytania z pamięci urządzenia.'
+    : result?.source === 'cache'
+      ? 'Pytania z pamięci urządzenia.'
+      : 'Świeże pytania z serwera.';
+
   return (
     <View style={styles.container}>
+      <View
+        style={[
+          styles.sourceBar,
+          !isOnline
+            ? styles.sourceBarOffline
+            : result?.source === 'cache'
+              ? styles.sourceBarCache
+              : styles.sourceBarFresh,
+        ]}
+      >
+        <Text style={styles.sourceBarText}>{sourceLabel}</Text>
+      </View>
+
       <View style={styles.topRow}>
         <Text style={styles.progress}>
           Pytanie {index + 1} z {tasks.length}
@@ -146,7 +174,27 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#ffffff',
     padding: 20,
-    gap: 20,
+    gap: 18,
+  },
+  sourceBar: {
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  sourceBarOffline: {
+    backgroundColor: '#fef3c7',
+  },
+  sourceBarCache: {
+    backgroundColor: '#f1f5f9',
+  },
+  sourceBarFresh: {
+    backgroundColor: '#ecfdf5',
+  },
+  sourceBarText: {
+    fontFamily: FONTS.body,
+    fontSize: 12,
+    color: '#334155',
+    textAlign: 'center',
   },
   center: {
     flex: 1,
